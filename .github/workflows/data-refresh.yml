@@ -1,0 +1,57 @@
+name: Data refresh (GTFS snapshot)
+
+on:
+  schedule:
+    # Every day at 03:17 UTC (04:17 or 05:17 in Rome); the feed is updated almost daily.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-refresh
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download official static GTFS and verify MD5
+        run: |
+          set -euo pipefail
+          BASE="https://romamobilita.it/sites/default/files"
+          WORK="$RUNNER_TEMP/gtfs"
+          mkdir -p "$WORK"
+          curl -fsSL --retry 4 --retry-delay 5 -o "$WORK/rome_static_gtfs.zip" "$BASE/rome_static_gtfs.zip"
+          curl -fsSL --retry 4 --retry-delay 5 -o "$WORK/rome_static_gtfs.zip.md5" "$BASE/rome_static_gtfs.zip.md5"
+          EXPECTED=$(grep -oE '[0-9a-fA-F]{32}' "$WORK/rome_static_gtfs.zip.md5" | head -1 | tr 'A-F' 'a-f')
+          ACTUAL=$(md5sum "$WORK/rome_static_gtfs.zip" | awk '{print $1}')
+          echo "GTFS md5 expected=${EXPECTED:-<none>} actual=$ACTUAL"
+          if [ -n "$EXPECTED" ] && [ "$EXPECTED" != "$ACTUAL" ]; then
+            echo "MD5 mismatch: refusing to build from a corrupted download"
+            exit 1
+          fi
+          echo "ZIP_PATH=$WORK/rome_static_gtfs.zip" >> "$GITHUB_ENV"
+
+      - name: Build compact snapshot
+        run: |
+          python3 scripts/build_snapshot.py --zip "$ZIP_PATH" --out dist/data/gtfs_snapshot.json.gz
+          ls -lh dist/data
+          cat dist/data/gtfs_snapshot.meta.json
+
+      - name: Publish snapshot to GitHub Pages (gh-pages branch)
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: ./dist/data
+          force_orphan: true
+          commit_message: 'data: update GTFS snapshot'

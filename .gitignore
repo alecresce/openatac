@@ -1,0 +1,28 @@
+# Gradle / Android build output
+.gradle/
+build/
+app/build/
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local machine configuration and secrets (never commit these)
+local.properties
+*.jks
+*.keystore
+keystore.properties
+app/release/
+
+# Generated data pipeline output
+dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+
+# Python
+__pycache__/
+*.pyc
