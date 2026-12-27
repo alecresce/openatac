@@ -8,9 +8,13 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.DirectionsBus
@@ -18,6 +22,8 @@ import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -26,11 +32,13 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -42,7 +50,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import it.atacmerda.app.ui.theme.LocalIsDemoData
 import it.atacmerda.app.ui.theme.motionTween
 import it.atacmerda.app.data.Place
 import it.atacmerda.app.ui.screens.HomeScreen
@@ -92,7 +99,14 @@ fun AtacMerdaRoot(vm: TransitViewModel = viewModel()) {
         }
     }
 
-    CompositionLocalProvider(LocalIsDemoData provides !dataState.source.isReal) {
+    if (dataState.version == 0) {
+        DataLoadingScreen(
+            loading = dataState.loading,
+            error = dataState.error,
+            onRetry = { vm.retryLoadData() },
+        )
+        return
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -155,6 +169,10 @@ fun AtacMerdaRoot(vm: TransitViewModel = viewModel()) {
                     vm = vm,
                     onStopClick = { navController.navigate(Routes.stop(it)) },
                     onLineClick = { navController.navigate(Routes.line(it)) },
+                    onRouteClick = { route ->
+                        vm.planSavedRoute(route)
+                        navController.navigateTopLevel(Routes.PLANNER)
+                    },
                     onSearch = { navController.navigate(Routes.SEARCH) },
                 )
             }
@@ -206,7 +224,6 @@ fun AtacMerdaRoot(vm: TransitViewModel = viewModel()) {
             }
         }
     }
-    }
 }
 
 @Composable
@@ -253,5 +270,50 @@ private fun NavHostController.navigateTopLevel(route: String) {
         }
         launchSingleTop = true
         restoreState = true
+    }
+}
+
+
+@Composable
+private fun DataLoadingScreen(
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(horizontal = 32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = "ATAC merda",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Black,
+            )
+            if (loading || error == null) {
+                CircularProgressIndicator()
+                Text(
+                    text = "Caricamento dei dati GTFS…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+                Button(onClick = onRetry) {
+                    Text("Riprova")
+                }
+            }
+        }
     }
 }

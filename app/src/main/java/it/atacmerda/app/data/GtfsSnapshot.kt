@@ -16,11 +16,10 @@ class RealNetwork(
     override val lines: List<TransitLine>,
     override val stops: List<TransitStop>,
 ) : TransitNetwork {
-    override val isDemo: Boolean = false
     override val linesById: Map<String, TransitLine> = lines.associateBy { it.id }
     override val stopsById: Map<String, TransitStop> = stops.associateBy { it.id }
-    override val demoPosition: LatLng = DemoNetwork.demoPosition
-    override val landmarks: List<Place> = DemoNetwork.landmarks
+    override val defaultPosition: LatLng = RomePlaces.defaultPosition
+    override val landmarks: List<Place> = RomePlaces.landmarks
 
     override val stopPlaces: List<Place> by lazy {
         stops.map { stop ->

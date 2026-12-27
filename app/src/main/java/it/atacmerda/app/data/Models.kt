@@ -106,7 +106,19 @@ data class VehicleOnMap(
     val delaySeconds: Int,
 )
 
-enum class PlaceKind { LANDMARK, STOP }
+@Immutable
+data class NearbyStop(
+    val stop: TransitStop,
+    val distanceMeters: Int,
+    val nextArrivals: List<Arrival>,
+)
+
+enum class PlaceKind(val label: String) {
+    LANDMARK("Luogo"),
+    STOP("Fermata"),
+    ADDRESS("Indirizzo"),
+    CURRENT("Posizione"),
+}
 
 @Immutable
 data class Place(

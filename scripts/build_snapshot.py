@@ -395,7 +395,7 @@ def build(zip_path: str, out_path: str, min_shape_m: float) -> dict:
         "generatedAt": int(time.time() * 1000),
         "validFrom": valid_dates[0] if valid_dates else None,
         "validUntil": valid_dates[-1] if valid_dates else None,
-        "source": "Roma Mobilita / ATAC GTFS (demo non ufficiale)",
+        "source": "Roma Mobilita / ATAC GTFS (app non ufficiale)",
         "lines": out_lines,
         "stops": out_stops,
     }

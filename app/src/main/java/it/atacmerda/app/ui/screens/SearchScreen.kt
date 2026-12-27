@@ -139,7 +139,7 @@ fun SearchScreen(
             if (lines.isNotEmpty()) {
                 item(key = "lines-title") {
                     SectionLabel(
-                        text = if (query.isBlank()) (if (data.source.isReal) "Tutte le linee" else "Tutte le linee demo") else "Linee",
+                        text = if (query.isBlank()) "Tutte le linee" else "Linee",
                         trailing = "${lines.size}",
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                     )

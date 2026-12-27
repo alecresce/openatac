@@ -1,11 +1,18 @@
 package it.atacmerda.app
 
 import it.atacmerda.app.data.ArrivalStatus
+import it.atacmerda.app.data.GeocodingRepository
 import it.atacmerda.app.data.GitHubReleaseClient
+import it.atacmerda.app.data.Journey
+import it.atacmerda.app.data.JourneyLeg
+import it.atacmerda.app.data.LatLng
+import it.atacmerda.app.data.LegType
+import it.atacmerda.app.data.Place
 import it.atacmerda.app.data.PlaceKind
 import it.atacmerda.app.data.RealNetwork
 import it.atacmerda.app.data.RealTransitEngine
 import it.atacmerda.app.data.RtSnapshot
+import it.atacmerda.app.data.SavedRoute
 import it.atacmerda.app.data.VersionCompare
 import it.atacmerda.app.data.decodeGtfsRt
 import org.json.JSONObject
@@ -95,7 +102,6 @@ class RealDataTest {
     @Test
     fun parsesCompactSnapshotNetwork() {
         val network = RealNetwork.parse(snapshotGz())
-        assertFalse(network.isDemo)
         assertTrue(network.lines.size > 300)
         assertTrue(network.stops.size > 5000)
         assertEquals("20270127", network.validUntil)
@@ -155,6 +161,108 @@ class RealDataTest {
         assertTrue("Planner should find journeys on the real network", journeys.isNotEmpty())
         assertTrue(journeys.any { j -> j.legs.any { it.lineId != null } })
         assertTrue(journeys.all { it.departMs <= it.arriveMs })
-        assertTrue(engine.nearbyStops(network.demoPosition, noon, limit = 5).isNotEmpty())
+        assertTrue(
+            "Consecutive walking legs must be merged into one",
+            journeys.all { journey -> journey.legs.zipWithNext().none { (a, b) -> a.type == LegType.WALK && b.type == LegType.WALK } },
+        )
+        assertTrue(engine.nearbyStops(network.defaultPosition, noon, limit = 5).isNotEmpty())
+    }
+
+    @Test
+    fun geocodingParsesStreetsAndSquares() {
+        val body = """
+            [
+              {
+                "place_id": 1,
+                "lat": "41.8976",
+                "lon": "12.4812",
+                "display_name": "Via del Corso, Centro Storico, Roma, Lazio, Italia",
+                "name": "Via del Corso",
+                "osm_type": "W",
+                "osm_id": 123,
+                "address": {"road": "Via del Corso", "suburb": "Centro Storico", "city": "Roma"}
+              },
+              {
+                "place_id": 2,
+                "lat": "41.8956",
+                "lon": "12.4822",
+                "display_name": "Piazza Venezia, Roma, Lazio, Italia",
+                "name": "Piazza Venezia",
+                "osm_type": "N",
+                "osm_id": 456,
+                "address": {"road": "Piazza Venezia", "city": "Roma"}
+              },
+              {
+                "place_id": 3,
+                "lat": "45.4642",
+                "lon": "9.19",
+                "display_name": "Fuori Roma",
+                "name": "Fuori Roma"
+              },
+              {
+                "place_id": 4,
+                "lat": "41.9010",
+                "lon": "12.4815",
+                "display_name": "Via del Corso, Centro Storico, Roma, Lazio, Italia",
+                "name": "Via del Corso",
+                "osm_type": "W",
+                "osm_id": 789,
+                "address": {"road": "Via del Corso", "suburb": "Centro Storico", "city": "Roma"}
+              }
+            ]
+        """.trimIndent()
+        val places = GeocodingRepository.parseSearchResponse(body)
+        assertEquals(2, places.size)
+        assertEquals("Via del Corso", places[0].name)
+        assertEquals(PlaceKind.ADDRESS, places[0].kind)
+        assertTrue(places[0].subtitle.contains("Centro Storico"))
+        assertEquals("Piazza Venezia", places[1].name)
+
+        val reverse = GeocodingRepository.parseReverseResponse(
+            """{"display_name":"Via Nazionale 10, Roma","address":{"road":"Via Nazionale","house_number":"10","city":"Roma"}}""",
+            LatLng(41.9, 12.49),
+        )
+        assertNotNull(reverse)
+        assertEquals("Via Nazionale 10", reverse!!.name)
+        assertEquals(PlaceKind.CURRENT, reverse.kind)
+        assertTrue(reverse.subtitle.startsWith("Posizione corrente"))
+    }
+
+    @Test
+    fun savedRoutesRoundTripAndToggleId() {
+        val origin = Place("lm-venezia", "Piazza Venezia", "Centro storico", LatLng(41.8956, 12.4822), PlaceKind.LANDMARK)
+        val destination = Place("stop:123", "Colosseo", "B · Fermata", LatLng(41.8902, 12.4922), PlaceKind.STOP, "123")
+        val journey = Journey(
+            id = "j1",
+            origin = origin,
+            destination = destination,
+            legs = listOf(
+                JourneyLeg(
+                    type = LegType.TRANSIT,
+                    fromName = "Piazza Venezia",
+                    toName = "Colosseo",
+                    departMs = 1000L,
+                    arriveMs = 2000L,
+                    lineId = "51",
+                    lineCode = "51",
+                    lineColor = 0xFF1864AB,
+                    stops = emptyList(),
+                ),
+            ),
+            departMs = 1000L,
+            arriveMs = 2000L,
+            walkMeters = 85,
+            walkSeconds = 60,
+            transfers = 0,
+        )
+        val route = SavedRoute.fromJourney(journey, savedAtMs = 42L)
+        assertEquals(SavedRoute.idFor(journey), route.id)
+        val encoded = SavedRoute.listToJson(listOf(route))
+        val decoded = SavedRoute.listFromJson(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals(route, decoded[0])
+        assertEquals(route.lines, decoded[0].lines)
+        assertEquals(origin, decoded[0].origin)
+        assertEquals(destination, decoded[0].destination)
     }
 }

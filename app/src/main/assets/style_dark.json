@@ -1,6 +1,6 @@
 {
   "version": 8,
-  "name": "Roma Demo Dark",
+  "name": "Roma Dark",
   "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   "sources": {
     "openmaptiles": {

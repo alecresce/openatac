@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.atacmerda.app.ui.theme.motionTween
 import it.atacmerda.app.data.Arrival
-import it.atacmerda.app.data.DemoNetwork
 import it.atacmerda.app.data.Formatters
 import it.atacmerda.app.data.LineDirection
 import it.atacmerda.app.data.NearbyStop
@@ -57,7 +56,6 @@ import it.atacmerda.app.data.TransitLine
 import it.atacmerda.app.ui.TransitViewModel
 import it.atacmerda.app.ui.components.AnimatedEta
 import it.atacmerda.app.ui.components.ArrivalRow
-import it.atacmerda.app.ui.components.DemoChip
 import it.atacmerda.app.ui.components.LineBadge
 import it.atacmerda.app.ui.components.SoftDivider
 import it.atacmerda.app.ui.components.StatusBadge
@@ -77,8 +75,9 @@ fun HomeScreen(
     val now by vm.now.collectAsStateWithLifecycle()
     val data by vm.dataState.collectAsStateWithLifecycle()
     val nearby = remember(data.version, now) { vm.nearby(now) }
+    val defaultPosition = remember(data.version) { vm.network.defaultPosition }
     val stopKey = remember(nearby) { nearby.joinToString("|") { it.stop.id } }
-    val mapData = remember(stopKey) {
+    val mapData = remember(stopKey, defaultPosition) {
         TransitMapData(
             stops = nearby.map { nearbyStop ->
                 val firstLine = vm.network.linesById[nearbyStop.stop.lineIds.firstOrNull()]
@@ -88,16 +87,16 @@ fun HomeScreen(
                     color = firstLine?.color ?: 0xFFD9480F,
                 )
             },
-            userPosition = DemoNetwork.demoPosition,
+            userPosition = defaultPosition,
         )
     }
     // The visible map area sits above the bottom sheet, so centre the camera slightly north of
-    // the demo position to keep the user dot and nearby stops in the upper part of the screen.
-    val camera = remember {
+    // Piazza Venezia to keep the reference dot and nearby stops in the upper part of the screen.
+    val camera = remember(defaultPosition) {
         MapCamera(
             center = it.atacmerda.app.data.LatLng(
-                DemoNetwork.demoPosition.lat - 0.0063,
-                DemoNetwork.demoPosition.lon,
+                defaultPosition.lat - 0.0063,
+                defaultPosition.lon,
             ),
             zoom = 13.95,
             paddingTop = 0,
@@ -127,7 +126,7 @@ fun HomeScreen(
             HomeTopBar(onSearch = onSearch, onSettings = onSettings)
         },
         sheetContent = {
-            NearbySheetContent(nearby = nearby, onStopClick = onStopClick, isReal = data.source.isReal)
+            NearbySheetContent(nearby = nearby, onStopClick = onStopClick)
         },
     ) {
         TransitMap(
@@ -167,14 +166,7 @@ private fun HomeTopBar(onSearch: () -> Unit, onSettings: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(Modifier.width(8.dp))
-                    DemoChip()
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Roma · bus e metro, senza giri di parole",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
             Surface(
                 shape = CircleShape,
@@ -204,7 +196,6 @@ private fun HomeTopBar(onSearch: () -> Unit, onSettings: () -> Unit) {
 private fun NearbySheetContent(
     nearby: List<NearbyStop>,
     onStopClick: (String) -> Unit,
-    isReal: Boolean,
 ) {
     LazyColumn(
         modifier = Modifier
@@ -236,7 +227,7 @@ private fun NearbySheetContent(
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
-                            text = if (isReal) "Posizione · Piazza Venezia" else "Posizione demo · Piazza Venezia",
+                            text = "Posizione · Piazza Venezia",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -254,7 +245,7 @@ private fun NearbySheetContent(
         }
         item(key = "footer") {
             Text(
-                text = if (isReal) "Dati GTFS aperti di Roma Mobilità · arrivi e veicoli in tempo reale quando disponibili." else "Dati dimostrativi generati in locale. I veicoli \"GPS\" sono simulati, non bus reali.",
+                text = "Dati GTFS aperti di Roma Mobilità · arrivi e veicoli in tempo reale quando disponibili.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),

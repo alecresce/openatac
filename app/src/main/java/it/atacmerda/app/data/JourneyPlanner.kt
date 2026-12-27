@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
- * Time-dependent earliest-arrival planner over the demo network (Dijkstra on stops).
+ * Time-dependent earliest-arrival planner over the real GTFS network (Dijkstra on stops).
  * Rides are relaxed to every downstream stop of a pattern, footpaths connect stops within 300 m.
  * Alternative journeys are obtained by briefly banning each line used by the best option.
  */
@@ -309,9 +309,6 @@ class JourneyPlanner(
             }
         }
 
-        val transitLegs = legs.filter { it.type == LegType.TRANSIT }
-        if (transitLegs.isEmpty()) return null
-
         if (bestDestWalk > 0) {
             legs += JourneyLeg(
                 type = LegType.WALK,
@@ -324,17 +321,36 @@ class JourneyPlanner(
             )
         }
 
-        val walkLegs = legs.filter { it.type == LegType.WALK }
+        // Consecutive walking edges (origin -> nearby stop -> transfer stop before boarding) are
+        // one single walk for the traveller: merge them so the timeline does not repeat "A piedi".
+        val mergedLegs = ArrayList<JourneyLeg>(legs.size)
+        for (leg in legs) {
+            val previous = mergedLegs.lastOrNull()
+            if (leg.type == LegType.WALK && previous != null && previous.type == LegType.WALK) {
+                mergedLegs[mergedLegs.lastIndex] = previous.copy(
+                    toName = leg.toName,
+                    arriveMs = leg.arriveMs,
+                    walkMeters = previous.walkMeters + leg.walkMeters,
+                    instruction = "A piedi verso ${leg.toName}",
+                )
+            } else {
+                mergedLegs += leg
+            }
+        }
+
+        val transitLegs = mergedLegs.filter { it.type == LegType.TRANSIT }
+        if (transitLegs.isEmpty()) return null
+        val walkLegs = mergedLegs.filter { it.type == LegType.WALK }
         val walkMeters = walkLegs.sumOf { it.walkMeters }
         val walkSeconds = walkLegs.sumOf { ((it.arriveMs - it.departMs) / 1000L).toInt() }
         val departMs = baseEpochMs
-        val arriveMs = legs.lastOrNull()?.arriveMs ?: return null
+        val arriveMs = mergedLegs.lastOrNull()?.arriveMs ?: return null
         val signature = transitLegs.joinToString("-") { "${it.lineId}:${it.stops.first().stopId}>${it.stops.last().stopId}" }
         return Journey(
             id = "$signature@${departMs / 60_000L}",
             origin = origin,
             destination = destination,
-            legs = legs,
+            legs = mergedLegs,
             departMs = departMs,
             arriveMs = arriveMs,
             walkMeters = walkMeters,

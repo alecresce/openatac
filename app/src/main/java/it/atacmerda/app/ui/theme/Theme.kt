@@ -11,7 +11,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -22,8 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 val LocalDarkTheme = staticCompositionLocalOf { false }
-/** True while the app is showing the offline DEMO network instead of real GTFS data. */
-val LocalIsDemoData = compositionLocalOf { true }
 
 val Brand = Color(0xFFD9480F)
 val BrandDark = Color(0xFFB83A08)

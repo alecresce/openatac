@@ -60,7 +60,6 @@ import it.atacmerda.app.data.JourneyLeg
 import it.atacmerda.app.data.LatLng
 import it.atacmerda.app.data.LegType
 import it.atacmerda.app.ui.TransitViewModel
-import it.atacmerda.app.ui.components.DemoChip
 import it.atacmerda.app.ui.components.EmptyState
 import it.atacmerda.app.ui.components.LineBadge
 import it.atacmerda.app.ui.map.MapCamera
@@ -204,7 +203,6 @@ fun NavigationScreen(
                             fontWeight = FontWeight.Black,
                         )
                         Spacer(Modifier.width(8.dp))
-                        DemoChip()
                     }
                     Text(
                         text = "${journey.origin.name} → ${journey.destination.name}",

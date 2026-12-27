@@ -11,12 +11,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DirectionsWalk
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,13 +41,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.atacmerda.app.ui.theme.motionTween
 import it.atacmerda.app.data.Arrival
-import it.atacmerda.app.data.DemoNetwork
 import it.atacmerda.app.data.Formatters
+import it.atacmerda.app.data.SavedRoute
 import it.atacmerda.app.data.TransitLine
 import it.atacmerda.app.data.TransitStop
 import it.atacmerda.app.ui.TransitViewModel
 import it.atacmerda.app.ui.components.AnimatedEta
-import it.atacmerda.app.ui.components.DemoChip
 import it.atacmerda.app.ui.components.EmptyState
 import it.atacmerda.app.ui.components.FavoriteButton
 import it.atacmerda.app.ui.components.InfoButton
@@ -56,13 +61,14 @@ fun SavedScreen(
     vm: TransitViewModel,
     onStopClick: (String) -> Unit,
     onLineClick: (String) -> Unit,
+    onRouteClick: (SavedRoute) -> Unit,
     onSearch: () -> Unit,
 ) {
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val data by vm.dataState.collectAsStateWithLifecycle()
     var showInfo by rememberSaveable { mutableStateOf(false) }
-    val isDemo = !data.source.isReal
+    val savedRoutes by vm.savedRoutes.collectAsStateWithLifecycle()
 
     val favoriteStops = remember(favorites.stopIds, data.version) { favorites.stopIds.mapNotNull { vm.stop(it) }.sortedBy { it.name } }
     val favoriteLines = remember(favorites.lineIds, data.version) {
@@ -88,29 +94,22 @@ fun SavedScreen(
                         fontWeight = FontWeight.Black,
                     )
                     Spacer(Modifier.width(8.dp))
-                    DemoChip()
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Le tue fermate e linee, sempre a portata di pollice",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
             InfoButton { showInfo = true }
         }
 
-        if (favoriteStops.isEmpty() && favoriteLines.isEmpty()) {
+        if (favoriteStops.isEmpty() && favoriteLines.isEmpty() && savedRoutes.isEmpty()) {
             EmptyState(
                 title = "Ancora niente in bacheca",
-                body = "Apri una fermata o una linea e tocca la stella: la ritrovi qui con i prossimi arrivi già aggiornati.",
+                body = "Apri una fermata o una linea e tocca la stella, oppure salva un percorso dal pianificatore: lo ritrovi qui.",
                 actionLabel = "Cerca fermate e linee",
                 onAction = onSearch,
                 modifier = Modifier.padding(top = 36.dp),
             )
             Spacer(Modifier.weight(1f))
             Text(
-                text = if (isDemo) "Dati dimostrativi generati in locale · Nessun collegamento al servizio ATAC reale" else "Dati GTFS aperti di Roma Mobilità · App non ufficiale",
+                text = "Dati GTFS aperti di Roma Mobilità · App non ufficiale",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline,
                 textAlign = TextAlign.Center,
@@ -124,12 +123,29 @@ fun SavedScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (savedRoutes.isNotEmpty()) {
+                    item(key = "routes-header") {
+                        SectionLabel(
+                            text = "Percorsi salvati",
+                            trailing = "${savedRoutes.size}",
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                        )
+                    }
+                    items(savedRoutes, key = { "route-${it.id}" }) { route ->
+                        SavedRouteCard(
+                            route = route,
+                            onClick = { onRouteClick(route) },
+                            onRemove = { vm.removeSavedRoute(route.id) },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
                 if (favoriteStops.isNotEmpty()) {
                     item(key = "stops-header") {
                         SectionLabel(
                             text = "Fermate preferite",
                             trailing = "${favoriteStops.size}",
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = if (savedRoutes.isNotEmpty()) 12.dp else 4.dp),
                         )
                     }
                     items(favoriteStops, key = { "stop-${it.id}" }) { stop ->
@@ -165,7 +181,7 @@ fun SavedScreen(
                 }
                 item(key = "saved-footer") {
                     Text(
-                        text = if (isDemo) "Dati dimostrativi generati in locale · Nessun collegamento al servizio ATAC reale" else "Dati GTFS aperti di Roma Mobilità · App non ufficiale",
+                        text = "Dati GTFS aperti di Roma Mobilità · App non ufficiale",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline,
                         textAlign = TextAlign.Center,
@@ -310,6 +326,73 @@ private fun SavedLineCard(
                 )
             }
             FavoriteButton(isFavorite = true, onToggle = onRemove)
+        }
+    }
+}
+
+
+@Composable
+private fun SavedRouteCard(
+    route: SavedRoute,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "${route.origin.name} → ${route.destination.name}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (route.lines.isEmpty()) {
+                        Icon(
+                            Icons.Rounded.DirectionsWalk,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "A piedi",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    } else {
+                        route.lines.take(5).forEach { line ->
+                            LineBadge(code = line.code, color = line.color, height = 23.dp, fontSize = 11)
+                        }
+                    }
+                    if (route.walkMeters > 0) {
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            text = "${Formatters.formatDistance(route.walkMeters)} a piedi",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            IconButton(onClick = onRemove) {
+                Icon(Icons.Rounded.Close, contentDescription = "Rimuovi percorso salvato", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

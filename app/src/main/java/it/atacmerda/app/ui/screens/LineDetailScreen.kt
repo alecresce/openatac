@@ -230,7 +230,7 @@ fun LineDetailScreen(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (vehicles.isEmpty()) "Nessun veicolo tracciato ora" else "${vehicles.size} ${if (vehicles.size == 1) "veicolo tracciato" else "veicoli tracciati"} · ${if (data.source.isReal) "GPS live" else "GPS simulato"}",
+                        text = if (vehicles.isEmpty()) "Nessun veicolo tracciato ora" else "${vehicles.size} ${if (vehicles.size == 1) "veicolo tracciato" else "veicoli tracciati"} · GPS live",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),

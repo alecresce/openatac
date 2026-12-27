@@ -13,22 +13,26 @@ servizi a pagamento.
 ## Funzionalità
 
 - **Vicino** — mappa MapLibre (stile chiaro/scuro locale, tile OpenFreeMap) con le fermate reali
-  più vicine a Piazza Venezia, ordinate per distanza, e i prossimi passaggi con badge
-  `GPS` / `Stimato` / `Programmato` ed ETA aggiornata ogni secondo.
+  più vicine a Piazza Venezia (riferimento iniziale), ordinate per distanza, e i prossimi passaggi
+  con badge `GPS` / `Stimato` / `Programmato` ed ETA aggiornata ogni secondo.
 - **Linee** — elenco filtrabile per Metro / Bus / Tram, con numero di veicoli tracciati in tempo reale.
 - **Dettaglio linea** — percorso reale (shape GTFS semplificata), fermate in timeline, direzioni
   invertibili, veicoli live posizionati lungo la traccia (tocca un veicolo per i dettagli).
 - **Dettaglio fermata** — mappa centrata sulla fermata, arrivi ordinati per ETA con legenda dei
   badge, accesso alla linea, preferiti.
-- **Pianifica** — partenza/destinazione (luoghi, fermate o ricerca), partenza adesso / +15 / +30 min,
-  percorsi alternativi calcolati **sul dispositivo** con un pianificatore time-dependent sulla rete
-  GTFS; scheda dettaglio con timeline e **navigazione passo-passo** con mappa del percorso.
-- **Salvati** — fermate e linee preferite (DataStore) con anteprima dei prossimi arrivi.
+- **Pianifica** — partenza/destinazione (luoghi, fermate, **ricerca di vie, piazze e indirizzi** su
+  OpenStreetMap/Nominatim oppure **posizione corrente** con permesso di localizzazione), partenza
+  adesso / +15 / +30 min, percorsi alternativi calcolati **sul dispositivo** con un pianificatore
+  time-dependent sulla rete GTFS; scheda dettaglio con timeline a linea continua (grigio a piedi,
+  colore della linea in mezzi), salvataggio del percorso e **navigazione passo-passo** con mappa.
+- **Percorsi salvati** — i percorsi salvati dai risultati compaiono in cima al pianificatore e in
+  Salvati, con anteprima delle linee; un tocco li ricalcola al volo.
+- **Salvati** — percorsi, fermate e linee preferite (DataStore) con anteprima dei prossimi arrivi.
 - **Ricerca** — fermate, linee (per nome, codice, destinazione) e luoghi di Roma.
 - **Impostazioni** (ingranaggio nella home):
   - **Stile** — Sistema / Chiaro / Scuro, applicato sia a Compose sia alla mappa.
-  - **Dati di trasporto** — attiva/disattiva i dati reali (GTFS + GTFS-RT) oppure la modalità **demo**
-    offline; stato dello snapshot, validità, tempo reale e pulsante "Aggiorna dati".
+  - **Dati di trasporto** — snapshot GTFS incluso nell'APK e aggiornabile da GitHub Pages, stato,
+    validità, tempo reale e pulsante "Aggiorna dati".
   - **Aggiornamenti** — controllo automatico settimanale, "Controlla ora", ultimo controllo, esito,
     versione installata, download e installazione dell'APK quando c'è una nuova release.
 - **Tema chiaro/scuro** di sistema o forzato, edge-to-edge, animazioni brevi (120–320 ms) che
@@ -64,9 +68,13 @@ Roma Mobilità Open Data
   GTFS caricata in memoria, con trasferimenti a piedi tra fermate entro 300 m
   (`Footpaths.kt`, griglia geografica) e percorsi a piedi da/per luogo. Usa gli orari statici
   (frequenza media per direzione); i ritardi live non sono applicati al piano.
-- **Modalità demo**: la rete dimostrativa originale (`DemoNetwork` + `DemoTransitEngine`) resta
-  disponibile dalle Impostazioni per uso offline, test e sviluppo. In demo badge e orari sono
-  simulati e il chip mostra `DEMO`; con i dati reali mostra `LIVE`.
+- **Nessun dato demo**: l'app usa esclusivamente la rete GTFS reale (snapshot incluso nell'APK o
+  aggiornato da GitHub Pages) e i feed GTFS-RT; se il tempo reale non risponde ripiega sugli orari
+  programmati dello snapshot, mai su dati simulati.
+- **Geocodifica e posizione**: la ricerca di vie e piazze usa Nominatim (OpenStreetMap, nessuna
+  chiave API, User-Agent identificativo e una richiesta al secondo). La posizione corrente viene
+  chiesta solo su azione dell'utente e gestita con `LocationManager` di sistema (nessun Google Play
+  Services); se il permesso è negato o il GPS non è disponibile si continua a cercare per nome.
 
 ### Limiti noti
 
@@ -78,8 +86,10 @@ Roma Mobilità Open Data
   orari programmati e lo segnala nelle Impostazioni.
 - Il pianificatore non applica i ritardi in tempo reale e non conosce le corse esatte oltre la
   fascia di servizio stimata.
-- La posizione mostrata è Piazza Venezia (posizione demo), non la posizione GPS del telefono:
-  l'app non chiede permessi di localizzazione.
+- La home mostra le fermate vicine a Piazza Venezia come riferimento iniziale; nel pianificatore
+  "Usa la posizione corrente" legge il GPS del telefono su richiesta esplicita. Senza connessione
+  la ricerca su strade e piazze non è disponibile, ma fermate e luoghi del catalogo restano
+  cercabili.
 - La firma degli APK: solo le release firmate con la stessa chiave dell'app installata possono
   aggiornarla (la verifica avviene prima di aprire l'installer).
 
@@ -100,7 +110,7 @@ app/src/main/java/it/atacmerda/app/
   AtacMerdaApp.kt, MainActivity.kt
   data/
     Models, Geo, Formatters, TransitNetwork, TransitEngine, TransitDataSource
-    DemoNetwork, DemoTransitEngine            rete demo offline
+    RomePlaces.kt, SavedRoute.kt              luoghi di riferimento e percorsi salvati
     GtfsSnapshot.kt (RealNetwork)             parser snapshot GTFS compatto
     SnapshotRepository.kt                     asset + cache + refresh da GitHub Pages
     GtfsRt.kt                                 decodifica GTFS-RT + download feed
@@ -108,10 +118,11 @@ app/src/main/java/it/atacmerda/app/
     JourneyPlanner.kt, Footpaths.kt            pianificatore time-dependent e percorsi a piedi
     AppSettings.kt                            DataStore impostazioni
     UpdateRepository.kt, ApkDownloadManager.kt, UpdateNotification.kt   aggiornamenti
-    FavoritesRepository.kt
+    FavoritesRepository.kt                    preferiti e percorsi salvati (DataStore)
+    Geocoding.kt, LocationProvider.kt         ricerca Nominatim e posizione di sistema
   ui/        TransitViewModel, AtacMerdaRoot (nav + bottom bar), theme/, components/, map/, screens/
 app/src/main/assets/   style_light.json, style_dark.json, gtfs_snapshot.json.gz (baseline)
-app/src/test/          20 test JUnit (motore demo, dati reali, planner, GTFS-RT, versioni/release)
+app/src/test/          7 test JUnit (snapshot reale, motore, planner, GTFS-RT, geocodifica, percorsi salvati, versioni/release)
 scripts/build_snapshot.py                  generatore snapshot compatto
 .github/workflows/     ci.yml, release.yml, data-refresh.yml
 ```
@@ -122,7 +133,7 @@ Requisiti: JDK 17, Android SDK con platform 35 e build-tools 35.0.0. Puntare `sd
 `local.properties` (oppure `ANDROID_HOME`) all'SDK.
 
 ```bash
-./gradlew :app:testDebugUnitTest    # 20 test unitari
+./gradlew :app:testDebugUnitTest    # 7 test unitari
 ./gradlew :app:assembleDebug        # APK debug: app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:assembleRelease      # APK release (minificato; firmato solo se configuri la chiave)
 adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -198,7 +209,9 @@ nell'APK, copia il nuovo `.gz` in `app/src/main/assets/gtfs_snapshot.json.gz`.
 
 Nessun account, nessun tracciamento, nessuna pubblicità, nessun server dell'autore. L'app contatta
 solo: feed GTFS-RT e (se configurato) snapshot su GitHub Pages, API GitHub delle release, tile
-vettoriali OpenFreeMap. Impostazioni e preferiti restano in locale (DataStore).
+vettoriali OpenFreeMap, geocodifica Nominatim/OpenStreetMap (solo per le ricerche di vie e piazze) e
+posizione GPS di sistema (solo su richiesta). Impostazioni, preferiti e percorsi salvati restano in
+locale (DataStore).
 
 ## Licenza e attribuzioni
 
@@ -207,5 +220,6 @@ vettoriali OpenFreeMap. Impostazioni e preferiti restano in locale (DataStore).
   [romamobilita.it/open-data](https://romamobilita.it/it/open-data); consulta il sito per i termini
   d'uso e l'attribuzione richiesta. Questo progetto non è affiliato né approvato da ATAC o Roma
   Mobilità.
-- Mappe: © OpenStreetMap contributors · tile vettoriali [OpenFreeMap](https://openfreemap.org).
+- Mappe: © OpenStreetMap contributors · tile vettoriali [OpenFreeMap](https://openfreemap.org);
+  geocodifica tramite [Nominatim](https://nominatim.openstreetmap.org) secondo la sua usage policy.
 - Icone: Material Icons (Apache 2.0).

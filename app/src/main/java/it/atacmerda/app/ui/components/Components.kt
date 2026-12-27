@@ -68,7 +68,6 @@ import it.atacmerda.app.data.Arrival
 import it.atacmerda.app.data.ArrivalStatus
 import it.atacmerda.app.data.Formatters
 import it.atacmerda.app.ui.theme.BrandGold
-import it.atacmerda.app.ui.theme.LocalIsDemoData
 import it.atacmerda.app.ui.theme.GpsGreen
 import kotlin.math.roundToInt
 
@@ -149,25 +148,6 @@ fun StatusBadge(
             color = content,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
-        )
-    }
-}
-
-@Composable
-fun DemoChip(modifier: Modifier = Modifier) {
-    val isDemo = LocalIsDemoData.current
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (isDemo) BrandGold else Color(0xFF12805C))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    ) {
-        Text(
-            text = if (isDemo) "DEMO" else "LIVE",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isDemo) Color(0xFF2B1D00) else Color.White,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 1.sp,
         )
     }
 }
@@ -358,17 +338,16 @@ fun InfoDialog(onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.weight(1f),
                     )
-                    DemoChip()
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "App non ufficiale, senza alcun legame con ATAC o Roma Servizi per la Mobilità. Linee, fermate e orari arrivano dal feed GTFS aperto di Roma Mobilità; arrivi e veicoli in tempo reale dai feed GTFS-RT ufficiali (flotta ATAC). I dati possono essere incompleti o in ritardo: verifica sempre il servizio reale. In modalità demo tutto è simulato in locale.",
+                    text = "App non ufficiale, senza alcun legame con ATAC o Roma Servizi per la Mobilità. Linee, fermate e orari arrivano dal feed GTFS aperto di Roma Mobilità; arrivi e veicoli in tempo reale dai feed GTFS-RT ufficiali (flotte ATAC e Roma TPL). I dati possono essere incompleti o in ritardo: verifica sempre il servizio reale.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "Mappe: © OpenStreetMap contributors · tile vettoriali OpenFreeMap. Il nome è ironico, l'app è un progetto dimostrativo.",
+                    text = "Mappe, strade e indirizzi: © OpenStreetMap contributors · tile vettoriali OpenFreeMap. Il nome è ironico, l'app non è affiliata ad ATAC.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

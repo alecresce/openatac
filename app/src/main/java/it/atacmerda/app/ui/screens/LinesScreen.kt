@@ -39,7 +39,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.atacmerda.app.data.TransitLine
 import it.atacmerda.app.data.TransitMode
 import it.atacmerda.app.ui.TransitViewModel
-import it.atacmerda.app.ui.components.DemoChip
 import it.atacmerda.app.ui.components.LineBadge
 
 @Composable
@@ -76,14 +75,7 @@ fun LinesScreen(
                         fontWeight = FontWeight.Black,
                     )
                     Spacer(Modifier.width(8.dp))
-                    DemoChip()
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (data.source.isReal) "Metro, bus e tram · rete aperta Roma Mobilità" else "Metro, bus e tram della rete dimostrativa",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
             IconButton(onClick = onSearch) {
                 Icon(Icons.Rounded.Search, contentDescription = "Cerca linee e fermate")

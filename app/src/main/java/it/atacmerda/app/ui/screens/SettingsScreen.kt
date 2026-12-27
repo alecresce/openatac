@@ -67,7 +67,6 @@ import it.atacmerda.app.data.ThemeMode
 import it.atacmerda.app.data.UpdateInfo
 import it.atacmerda.app.data.UpdateScheduler
 import it.atacmerda.app.ui.TransitViewModel
-import it.atacmerda.app.ui.components.DemoChip
 import it.atacmerda.app.ui.components.SectionLabel
 import it.atacmerda.app.ui.components.SoftDivider
 import kotlinx.coroutines.delay
@@ -133,7 +132,6 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Black,
                     )
                     Spacer(Modifier.width(8.dp))
-                    DemoChip()
                 }
             }
         }
@@ -176,35 +174,12 @@ fun SettingsScreen(
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel(text = "Dati di trasporto", modifier = Modifier.padding(horizontal = 4.dp))
                 SettingsCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Dati reali (GTFS)", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Linee, fermate e orari dal feed aperto di Roma Mobilità; arrivi e veicoli in tempo reale GTFS-RT elaborati sul telefono.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(checked = settings.useRealData, onCheckedChange = vm::setUseRealData)
-                    }
-                    if (!settings.useRealData) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Modalità demo attiva: rete e orari simulati in locale, nessuna connessione dati richiesta.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    SoftDivider()
-                    Spacer(Modifier.height(12.dp))
                     DataStatusBlock(vm = vm)
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedButton(
                             onClick = { vm.refreshDataNow() },
-                            enabled = !data.refreshing && !data.loading && settings.useRealData,
+                            enabled = !data.refreshing && !data.loading,
                         ) {
                             if (data.refreshing) {
                                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -349,7 +324,7 @@ private fun DataStatusBlock(vm: TransitViewModel) {
             return@Column
         }
         val info = data.info
-        if (data.source.isReal && info != null) {
+        if (info != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Rounded.CheckCircle,
@@ -368,16 +343,7 @@ private fun DataStatusBlock(vm: TransitViewModel) {
                 "Tempo reale",
                 if (data.realtimeActive) "attivo · aggiornato ogni 30 s in primo piano" else "non disponibile · uso gli orari programmati",
             )
-            InfoLine("Linee / fermate", "${data.source.network.lines.size} / ${data.source.network.stops.size}")
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Modalità demo", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary)
-            }
-            Text(
-                "Rete, orari e veicoli simulati in locale.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            InfoLine("Linee / fermate", "${vm.network.lines.size} / ${vm.network.stops.size}")
         }
         val message = data.message
         if (!message.isNullOrBlank()) {

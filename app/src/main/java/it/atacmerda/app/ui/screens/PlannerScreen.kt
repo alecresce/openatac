@@ -1,15 +1,20 @@
 package it.atacmerda.app.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,11 +33,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NearMe
-import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
@@ -42,7 +49,9 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,15 +59,20 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,22 +80,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import it.atacmerda.app.data.DemoNetwork
 import it.atacmerda.app.data.Formatters
+import it.atacmerda.app.data.Geo
 import it.atacmerda.app.data.Journey
 import it.atacmerda.app.data.JourneyLeg
 import it.atacmerda.app.data.LegType
+import it.atacmerda.app.data.LocationProvider
 import it.atacmerda.app.data.Place
 import it.atacmerda.app.data.PlaceKind
+import it.atacmerda.app.data.SavedRoute
 import it.atacmerda.app.ui.PlannerUiState
 import it.atacmerda.app.ui.TransitViewModel
-import it.atacmerda.app.ui.components.DemoChip
 import it.atacmerda.app.ui.components.EmptyState
 import it.atacmerda.app.ui.components.LineBadge
 import it.atacmerda.app.ui.components.PrimaryCta
 import it.atacmerda.app.ui.components.SectionLabel
 import it.atacmerda.app.ui.components.SoftDivider
 import it.atacmerda.app.ui.theme.BrandGold
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class PickerTarget { ORIGIN, DESTINATION }
 
@@ -93,7 +110,7 @@ fun PlannerScreen(
 ) {
     val state by vm.planner.collectAsStateWithLifecycle()
     val data by vm.dataState.collectAsStateWithLifecycle()
-    val isDemo = !data.source.isReal
+    val savedRoutes by vm.savedRoutes.collectAsStateWithLifecycle()
     var pickerTarget by remember { mutableStateOf<PickerTarget?>(null) }
     var detailJourneyId by rememberSaveable { mutableStateOf<String?>(null) }
     val detailJourney = state.journeys.firstOrNull { it.id == detailJourneyId }
@@ -117,15 +134,7 @@ fun PlannerScreen(
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Black,
                     )
-                    Spacer(Modifier.width(8.dp))
-                    DemoChip()
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Dimmi dove vai: al resto penso io",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
         item(key = "input") {
@@ -140,9 +149,11 @@ fun PlannerScreen(
             )
         }
         if (!state.hasSearched) {
-            item(key = "suggestions") {
-                QuickSuggestions(
-                    onPick = { originId, destinationId -> vm.planQuick(originId, destinationId) },
+            item(key = "saved-routes") {
+                SavedRoutesSection(
+                    routes = savedRoutes,
+                    onRouteClick = { vm.planSavedRoute(it) },
+                    onRemove = { vm.removeSavedRoute(it.id) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
@@ -150,7 +161,7 @@ fun PlannerScreen(
             item(key = "results-title") {
                 SectionLabel(
                     text = "Percorsi consigliati",
-                    trailing = (if (isDemo) "orari demo" else "orari GTFS").let { label -> if (state.journeys.isEmpty()) label else "${state.journeys.size} opzioni · $label" },
+                    trailing = if (state.journeys.isEmpty()) "orari GTFS" else "${state.journeys.size} opzioni · orari GTFS",
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp),
                 )
             }
@@ -168,6 +179,8 @@ fun PlannerScreen(
                         isFastest = index == 0 && hasTransitOptions,
                         isFewestTransfers = hasTransitOptions && journey.transfers == minTransfers && index > 0 &&
                             journey.transfers < (state.journeys.firstOrNull()?.transfers ?: Int.MAX_VALUE),
+                        isSaved = savedRoutes.any { it.id == SavedRoute.idFor(journey) },
+                        onToggleSave = { vm.toggleSavedRoute(journey) },
                         onClick = { detailJourneyId = journey.id },
                         modifier = Modifier
                             .padding(horizontal = 16.dp)
@@ -178,7 +191,7 @@ fun PlannerScreen(
         }
         item(key = "planner-footer") {
             Text(
-                text = if (isDemo) "Percorsi calcolati sul telefono con orari dimostrativi: nessun ritardo reale applicato. I tempi a piedi sono stime." else "Percorsi calcolati sul telefono con gli orari GTFS del feed aperto: i ritardi non sono applicati al piano. I tempi a piedi sono stime.",
+                text = "Percorsi calcolati sul telefono con gli orari GTFS del feed aperto: i ritardi non sono applicati al piano. I tempi a piedi sono stime.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -196,12 +209,16 @@ fun PlannerScreen(
                 if (target == PickerTarget.ORIGIN) vm.setOrigin(place) else vm.setDestination(place)
                 pickerTarget = null
             },
+            searchAddresses = { query -> vm.searchAddresses(query) },
+            reverseGeocode = { position -> vm.reverseGeocode(position) },
         )
     }
 
     if (detailJourney != null) {
         JourneyDetailSheet(
             journey = detailJourney,
+            isSaved = savedRoutes.any { it.id == SavedRoute.idFor(detailJourney) },
+            onToggleSave = { vm.toggleSavedRoute(detailJourney) },
             onDismiss = { detailJourneyId = null },
             onStart = {
                 vm.startNavigation(detailJourney)
@@ -333,7 +350,7 @@ private fun PlaceField(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                     ) {
                         Text(
-                            text = if (place.kind == PlaceKind.LANDMARK) "Luogo" else "Fermata",
+                            text = place.kind.label,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -384,57 +401,117 @@ private fun DepartureChip(
     }
 }
 
-private data class QuickRoute(val originId: String, val destinationId: String, val label: String, val caption: String)
-
-private val quickRoutes = listOf(
-    QuickRoute("lm-venezia", "lm-colosseo", "Piazza Venezia → Colosseo", "Centro storico in pochi minuti"),
-    QuickRoute("lm-termini", "lm-san-pietro", "Roma Termini → San Pietro", "Bus 64, 40 o metro + a piedi"),
-    QuickRoute("lm-trastevere", "lm-eur", "Trastevere → EUR", "Tram, metro e bus"),
-    QuickRoute("lm-venezia", "lm-cinecitta", "Piazza Venezia → Cinecittà", "Attraversa la città con la Metro A"),
-)
-
 @Composable
-private fun QuickSuggestions(
-    onPick: (String, String) -> Unit,
+private fun SavedRoutesSection(
+    routes: List<SavedRoute>,
+    onRouteClick: (SavedRoute) -> Unit,
+    onRemove: (SavedRoute) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(
-            text = "Prova subito",
-            trailing = "tocca un percorso",
+            text = "Percorsi salvati",
+            trailing = if (routes.isEmpty()) null else "${routes.size}",
             modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
         )
-        quickRoutes.forEach { route ->
+        if (routes.isEmpty()) {
             Surface(
-                onClick = { onPick(route.originId, route.destinationId) },
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.size(36.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                Icons.Rounded.NorthEast,
+                                Icons.Rounded.BookmarkBorder,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(route.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Nessun percorso salvato", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(1.dp))
-                        Text(route.caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Apri un risultato e tocca Salva: lo ritrovi qui per ripartire al volo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        } else {
+            routes.forEach { route ->
+                Surface(
+                    onClick = { onRouteClick(route) },
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "${route.origin.name} → ${route.destination.name}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (route.lines.isEmpty()) {
+                                    Icon(
+                                        Icons.Rounded.DirectionsWalk,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = "A piedi",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                } else {
+                                    route.lines.take(5).forEach { line ->
+                                        LineBadge(code = line.code, color = line.color, height = 23.dp, fontSize = 11)
+                                    }
+                                }
+                                if (route.walkMeters > 0) {
+                                    Spacer(Modifier.width(2.dp))
+                                    Text(
+                                        text = "${Formatters.formatDistance(route.walkMeters)} a piedi",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = { onRemove(route) }) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Rimuovi percorso salvato",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -447,6 +524,8 @@ private fun JourneyCard(
     journey: Journey,
     isFastest: Boolean,
     isFewestTransfers: Boolean,
+    isSaved: Boolean,
+    onToggleSave: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -535,6 +614,15 @@ private fun JourneyCard(
                     JourneyTag("${journey.transfers} ${if (journey.transfers == 1) "cambio" else "cambi"}", primary = false)
                 }
                 if (journey.walkSeconds >= 60) JourneyTag("${Formatters.formatDuration(journey.walkSeconds)} a piedi", primary = false)
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onToggleSave, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        contentDescription = if (isSaved) "Rimuovi percorso salvato" else "Salva percorso",
+                        tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
@@ -565,10 +653,74 @@ private fun PlacePickerSheet(
     title: String,
     onDismiss: () -> Unit,
     onSelect: (Place) -> Unit,
+    searchAddresses: suspend (String) -> List<Place>,
+    reverseGeocode: suspend (it.atacmerda.app.data.LatLng) -> Place?,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by rememberSaveable { mutableStateOf("") }
-    val results = remember(query, dataVersion, network) { network.searchPlaces(query, limit = 80) }
+    val localResults = remember(query, dataVersion, network) { network.searchPlaces(query, limit = 80) }
+    var remoteResults by remember { mutableStateOf<List<Place>>(emptyList()) }
+    var remoteLoading by remember { mutableStateOf(false) }
+    var remoteError by remember { mutableStateOf<String?>(null) }
+    var locationBusy by remember { mutableStateOf(false) }
+    var locationError by remember { mutableStateOf<String?>(null) }
+
+    fun loadCurrentLocation() {
+        if (locationBusy) return
+        locationBusy = true
+        locationError = null
+        scope.launch {
+            val position = LocationProvider.currentLocation(context)
+            if (position == null) {
+                locationBusy = false
+                locationError = "Posizione non disponibile: attiva il GPS o concedi il permesso."
+                return@launch
+            }
+            val place = reverseGeocode(position) ?: Place(
+                id = "current:${"%.5f".format(position.lat)},${"%.5f".format(position.lon)}",
+                name = "Posizione corrente",
+                subtitle = "Posizione GPS del telefono",
+                position = position,
+                kind = PlaceKind.CURRENT,
+            )
+            locationBusy = false
+            onSelect(place)
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        if (grants.values.any { it } || LocationProvider.hasPermission(context)) {
+            loadCurrentLocation()
+        } else {
+            locationError = "Permesso posizione negato: puoi cercare una via, una piazza o una fermata."
+        }
+    }
+
+    LaunchedEffect(query, dataVersion) {
+        val q = query.trim()
+        remoteResults = emptyList()
+        remoteError = null
+        remoteLoading = false
+        if (q.length < 2) return@LaunchedEffect
+        delay(450)
+        remoteLoading = true
+        val result = runCatching { searchAddresses(q) }
+        remoteLoading = false
+        result.onSuccess { list ->
+            remoteResults = list.filter { candidate ->
+                localResults.none { local ->
+                    local.name.equals(candidate.name, ignoreCase = true) &&
+                        Geo.distanceMeters(local.position, candidate.position) < 150.0
+                }
+            }
+        }.onFailure {
+            remoteError = "Ricerca su strade e piazze non disponibile: controlla la connessione."
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -587,7 +739,7 @@ private fun PlacePickerSheet(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Cerca fermata, linea o luogo…") },
+                placeholder = { Text("Cerca via, piazza, fermata o luogo…") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -608,21 +760,94 @@ private fun PlacePickerSheet(
                 ),
             )
             Spacer(Modifier.height(8.dp))
+            Surface(
+                onClick = {
+                    if (locationBusy) return@Surface
+                    if (LocationProvider.hasPermission(context)) {
+                        loadCurrentLocation()
+                    } else {
+                        permissionLauncher.launch(
+                            arrayOf(
+                                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                                android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ),
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (locationBusy) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            Icons.Rounded.MyLocation,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = if (locationBusy) "Recupero posizione…" else "Usa la posizione corrente",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            text = "GPS del telefono, solo per questo percorso",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        )
+                    }
+                }
+            }
+            if (locationError != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = locationError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 470.dp)
+                    .heightIn(max = 430.dp)
                     .navigationBarsPadding(),
                 contentPadding = PaddingValues(bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(results, key = { it.id }) { place ->
+                items(localResults, key = { "local-${it.id}" }) { place ->
                     PlacePickerRow(place = place, onClick = { onSelect(place) })
                 }
-                if (results.isEmpty()) {
+                if (remoteLoading || remoteResults.isNotEmpty()) {
+                    item(key = "remote-header") {
+                        SectionLabel(
+                            text = "Strade e piazze",
+                            trailing = if (remoteLoading) "ricerca…" else "${remoteResults.size}",
+                            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
+                        )
+                    }
+                }
+                items(remoteResults, key = { "remote-${it.id}" }) { place ->
+                    PlacePickerRow(place = place, onClick = { onSelect(place) })
+                }
+                if (localResults.isEmpty() && remoteResults.isEmpty() && !remoteLoading) {
                     item(key = "empty") {
                         Text(
-                            text = "Nessun luogo o fermata trovati.",
+                            text = if (remoteError != null || query.trim().length >= 2) {
+                                remoteError ?: "Nessun luogo, via o fermata trovati."
+                            } else {
+                                "Nessun luogo o fermata trovati."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 20.dp),
@@ -677,7 +902,7 @@ private fun PlacePickerRow(place: Place, onClick: () -> Unit) {
             )
         }
         Text(
-            text = if (isStop) "Fermata" else "Luogo",
+            text = place.kind.label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.outline,
         )
@@ -699,6 +924,8 @@ private fun SheetHandle() {
 @Composable
 private fun JourneyDetailSheet(
     journey: Journey,
+    isSaved: Boolean,
+    onToggleSave: () -> Unit,
     onDismiss: () -> Unit,
     onStart: () -> Unit,
 ) {
@@ -753,11 +980,30 @@ private fun JourneyDetailSheet(
             Spacer(Modifier.height(16.dp))
             JourneyTimeline(journey)
             Spacer(Modifier.height(14.dp))
-            PrimaryCta(
-                text = "Avvia navigazione",
-                onClick = onStart,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onToggleSave,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.height(54.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isSaved) "Salvato" else "Salva")
+                }
+                PrimaryCta(
+                    text = "Avvia navigazione",
+                    onClick = onStart,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Spacer(Modifier.height(4.dp))
             TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Chiudi")
@@ -766,60 +1012,138 @@ private fun JourneyDetailSheet(
     }
 }
 
+private val WalkRailColor = Color(0xFF9AA0A6)
+
+private sealed interface TimelineEntry {
+    data class LegEntry(val leg: JourneyLeg) : TimelineEntry
+    data class WaitEntry(val waitMs: Long, val departMs: Long) : TimelineEntry
+}
+
 @Composable
 fun JourneyTimeline(journey: Journey) {
-    Column {
-        journey.legs.forEachIndexed { index, leg ->
-            if (index > 0) {
-                val waitMs = leg.departMs - journey.legs[index - 1].arriveMs
-                if (waitMs >= 60_000L) {
-                    WaitRow(waitMs = waitMs, departMs = journey.legs[index - 1].arriveMs)
+    val entries = remember(journey.id, journey.legs) {
+        buildList {
+            journey.legs.forEachIndexed { index, leg ->
+                if (index > 0) {
+                    val waitMs = leg.departMs - journey.legs[index - 1].arriveMs
+                    if (waitMs >= 60_000L) {
+                        add(TimelineEntry.WaitEntry(waitMs, journey.legs[index - 1].arriveMs))
+                    }
                 }
+                add(TimelineEntry.LegEntry(leg))
             }
-            TimelineLegRow(leg = leg)
+        }
+    }
+    Column {
+        entries.forEachIndexed { index, entry ->
+            val isFirst = index == 0
+            val isLast = index == entries.lastIndex
+            when (entry) {
+                is TimelineEntry.WaitEntry -> WaitRow(
+                    waitMs = entry.waitMs,
+                    departMs = entry.departMs,
+                    isFirst = isFirst,
+                    isLast = isLast,
+                )
+                is TimelineEntry.LegEntry -> TimelineLegRow(
+                    leg = entry.leg,
+                    isFirst = isFirst,
+                    isLast = isLast,
+                )
+            }
         }
     }
 }
 
+/** Vertical connector behind the timeline icons: gray for walks, line colour for rides. */
 @Composable
-private fun WaitRow(waitMs: Long, departMs: Long) {
+private fun TimelineRail(
+    color: Color,
+    drawTop: Boolean,
+    drawBottom: Boolean,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .width(46.dp)
+            .fillMaxHeight(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val x = size.width / 2f
+            val centerY = 17.dp.toPx()
+            val top = if (drawTop) 0f else centerY
+            val bottom = if (drawBottom) size.height else centerY
+            if (bottom > top) {
+                drawLine(
+                    color = color,
+                    start = Offset(x, top),
+                    end = Offset(x, bottom),
+                    strokeWidth = 3.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+private fun WaitRow(waitMs: Long, departMs: Long, isFirst: Boolean, isLast: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .padding(bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
         Text(
             text = Formatters.formatClock(departMs),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.outline,
-            modifier = Modifier.width(42.dp),
+            modifier = Modifier
+                .width(42.dp)
+                .padding(top = 1.dp),
         )
-        Box(Modifier.width(46.dp), contentAlignment = Alignment.Center) {
+        TimelineRail(color = WalkRailColor, drawTop = !isFirst, drawBottom = !isLast) {
             Icon(
                 Icons.Rounded.Schedule,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(16.dp),
             )
         }
+        Spacer(Modifier.width(8.dp))
         Text(
             text = "Attesa ${Formatters.formatDuration((waitMs / 1000L).toInt())}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
         )
     }
 }
 
 @Composable
-private fun TimelineLegRow(leg: JourneyLeg) {
+private fun TimelineLegRow(leg: JourneyLeg, isFirst: Boolean, isLast: Boolean) {
+    val railColor = when (leg.type) {
+        LegType.TRANSIT -> Color(leg.lineColor ?: 0xFFD9480F)
+        LegType.WALK -> WalkRailColor
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .padding(bottom = 16.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Column(Modifier.width(42.dp), horizontalAlignment = Alignment.Start) {
+        Column(
+            modifier = Modifier
+                .width(42.dp)
+                .padding(top = 1.dp),
+            horizontalAlignment = Alignment.Start,
+        ) {
             Text(
                 text = Formatters.formatClock(leg.departMs),
                 style = MaterialTheme.typography.labelMedium,
@@ -833,7 +1157,7 @@ private fun TimelineLegRow(leg: JourneyLeg) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Box(Modifier.width(46.dp), contentAlignment = Alignment.TopCenter) {
+        TimelineRail(color = railColor, drawTop = !isFirst, drawBottom = !isLast) {
             when (leg.type) {
                 LegType.TRANSIT -> LineBadge(
                     code = leg.lineCode ?: "",

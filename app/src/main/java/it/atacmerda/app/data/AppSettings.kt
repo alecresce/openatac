@@ -22,7 +22,6 @@ enum class ThemeMode(val label: String) {
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val autoUpdateCheck: Boolean = true,
-    val useRealData: Boolean = true,
     val lastUpdateCheckMs: Long = 0L,
     val lastUpdateResult: String = "",
     val availableUpdate: UpdateInfo? = null,
@@ -32,7 +31,6 @@ data class AppSettings(
 class SettingsRepository(private val context: Context) {
     private val themeKey = stringPreferencesKey("theme_mode")
     private val autoUpdateKey = booleanPreferencesKey("auto_update_check")
-    private val realDataKey = booleanPreferencesKey("use_real_data")
     private val lastCheckKey = longPreferencesKey("last_update_check_ms")
     private val lastResultKey = stringPreferencesKey("last_update_result")
     private val availableUpdateKey = stringPreferencesKey("available_update_json")
@@ -46,7 +44,6 @@ class SettingsRepository(private val context: Context) {
             AppSettings(
                 themeMode = runCatching { ThemeMode.valueOf(prefs[themeKey] ?: ThemeMode.SYSTEM.name) }.getOrDefault(ThemeMode.SYSTEM),
                 autoUpdateCheck = prefs[autoUpdateKey] ?: true,
-                useRealData = prefs[realDataKey] ?: true,
                 lastUpdateCheckMs = prefs[lastCheckKey] ?: 0L,
                 lastUpdateResult = prefs[lastResultKey] ?: "",
                 availableUpdate = prefs[availableUpdateKey]?.let { UpdateInfo.fromJson(it) },
@@ -60,10 +57,6 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAutoUpdateCheck(enabled: Boolean) {
         context.settingsDataStore.edit { it[autoUpdateKey] = enabled }
-    }
-
-    suspend fun setUseRealData(enabled: Boolean) {
-        context.settingsDataStore.edit { it[realDataKey] = enabled }
     }
 
     suspend fun recordUpdateCheck(checkedAtMs: Long, result: String, update: UpdateInfo?) {

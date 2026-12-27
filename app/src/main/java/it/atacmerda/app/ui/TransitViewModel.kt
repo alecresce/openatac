@@ -4,15 +4,16 @@ import android.app.Application
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import it.atacmerda.app.BuildConfig
 import it.atacmerda.app.data.ApkDownloadManager
 import it.atacmerda.app.data.AppSettings
 import it.atacmerda.app.data.Arrival
-import it.atacmerda.app.data.DemoDataSource
-import it.atacmerda.app.data.DemoNetwork
 import it.atacmerda.app.data.Favorites
 import it.atacmerda.app.data.FavoritesRepository
+import it.atacmerda.app.data.GeocodingRepository
 import it.atacmerda.app.data.InstallerState
 import it.atacmerda.app.data.Journey
+import it.atacmerda.app.data.LatLng
 import it.atacmerda.app.data.LineDirection
 import it.atacmerda.app.data.LoadedNetwork
 import it.atacmerda.app.data.NearbyStop
@@ -20,11 +21,12 @@ import it.atacmerda.app.data.Place
 import it.atacmerda.app.data.RealDataSource
 import it.atacmerda.app.data.RealTransitEngine
 import it.atacmerda.app.data.RealtimeRepository
+import it.atacmerda.app.data.RomePlaces
+import it.atacmerda.app.data.SavedRoute
 import it.atacmerda.app.data.SettingsRepository
 import it.atacmerda.app.data.SnapshotInfo
 import it.atacmerda.app.data.SnapshotRepository
 import it.atacmerda.app.data.ThemeMode
-import it.atacmerda.app.data.TransitDataSource
 import it.atacmerda.app.data.TransitEngine
 import it.atacmerda.app.data.TransitLine
 import it.atacmerda.app.data.TransitNetwork
@@ -50,7 +52,7 @@ import kotlinx.coroutines.withContext
 
 @Immutable
 data class PlannerUiState(
-    val origin: Place = DemoNetwork.landmarks.first(),
+    val origin: Place = RomePlaces.landmarks.first(),
     val destination: Place? = null,
     val departureOffsetMinutes: Int = 0,
     val journeys: List<Journey> = emptyList(),
@@ -62,13 +64,13 @@ data class PlannerUiState(
 
 @Immutable
 data class DataUiState(
-    val source: TransitDataSource = DemoDataSource(),
     val version: Int = 0,
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val realtimeActive: Boolean = false,
     val info: SnapshotInfo? = null,
     val message: String? = null,
+    val error: String? = null,
 )
 
 class TransitViewModel(application: Application) : AndroidViewModel(application) {
@@ -76,16 +78,20 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
     private val settingsRepository = SettingsRepository(app)
     private val snapshotRepository = SnapshotRepository(app)
     private val realtimeRepository = RealtimeRepository()
+    private val geocodingRepository = GeocodingRepository(
+        userAgent = "ATAC-merda/${BuildConfig.VERSION_NAME} (+https://github.com/${BuildConfig.GITHUB_OWNER}/${BuildConfig.GITHUB_REPO})",
+    )
     private val apkDownloadManager = ApkDownloadManager(app)
     private val favoritesRepository = FavoritesRepository(app)
 
-    private val demoSource: TransitDataSource = DemoDataSource()
+    private var currentSource: RealDataSource? = null
+    private var loadInFlight = false
     private val _dataState = MutableStateFlow(DataUiState())
     val dataState: StateFlow<DataUiState> = _dataState.asStateFlow()
 
-    /** Current network/engine; reading dataState in each screen with data.version keeps these fresh. */
-    val network: TransitNetwork get() = _dataState.value.source.network
-    val engine: TransitEngine get() = _dataState.value.source.engine
+    /** Current network/engine. Screens read data.version and are only composed once loaded. */
+    val network: TransitNetwork get() = currentSource?.network ?: error("Dati GTFS non ancora caricati")
+    val engine: TransitEngine get() = currentSource?.engine ?: error("Dati GTFS non ancora caricati")
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
@@ -96,7 +102,6 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
     val installerState: StateFlow<InstallerState> = apkDownloadManager.state
 
     private var realtimeJob: Job? = null
-    private var lastUseRealData: Boolean? = null
     private var firstSettingsEmission = true
 
     /**
@@ -113,6 +118,9 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
     val favorites: StateFlow<Favorites> = favoritesRepository.favorites
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), Favorites())
 
+    val savedRoutes: StateFlow<List<SavedRoute>> = favorites.map { it.savedRoutes }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     private val _planner = MutableStateFlow(PlannerUiState())
     val planner: StateFlow<PlannerUiState> = _planner.asStateFlow()
 
@@ -124,38 +132,22 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
                     UpdateScheduler.syncPeriodic(app, prefs.autoUpdateCheck)
                     if (prefs.autoUpdateCheck) UpdateScheduler.maybeCheckOnStartup(app)
                 }
-                if (lastUseRealData != prefs.useRealData) {
-                    lastUseRealData = prefs.useRealData
-                    applyDataMode(prefs.useRealData)
-                }
             }
         }
+        loadData()
     }
 
     // ------------------------------------------------------------------ data source
 
-    private fun applyDataMode(useReal: Boolean) {
+    private fun loadData() {
+        if (loadInFlight) return
+        loadInFlight = true
         realtimeJob?.cancel()
         realtimeJob = null
-        if (!useReal) {
-            _dataState.update {
-                it.copy(
-                    source = demoSource,
-                    version = it.version + 1,
-                    loading = false,
-                    refreshing = false,
-                    realtimeActive = false,
-                    info = null,
-                    message = null,
-                )
-            }
-            resetPlannerForNetwork()
-            return
-        }
-        _dataState.update { it.copy(loading = true, message = null) }
+        _dataState.update { it.copy(loading = true, error = null, message = null) }
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) { runCatching { snapshotRepository.loadLocal() } }
-            if (lastUseRealData != true) return@launch
+            loadInFlight = false
             loaded.onSuccess { local ->
                 installRealSource(local)
                 // Then try a silent update from GitHub Pages (if configured).
@@ -163,31 +155,31 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
             }.onFailure { error ->
                 _dataState.update {
                     it.copy(
-                        source = demoSource,
-                        version = it.version + 1,
                         loading = false,
                         realtimeActive = false,
                         info = null,
-                        message = "Dati reali non disponibili, uso la demo: ${error.message ?: "errore"}",
+                        error = "Impossibile caricare i dati GTFS: ${error.message ?: "errore"}",
                     )
                 }
-                resetPlannerForNetwork()
             }
         }
     }
 
+    /** Called from the loading/error screen after a failed initial load. */
+    fun retryLoadData() = loadData()
+
     private fun installRealSource(loaded: LoadedNetwork) {
         val realEngine = RealTransitEngine(loaded.network)
-        val realSource = RealDataSource(loaded.network, realEngine, loaded.info)
+        currentSource = RealDataSource(loaded.network, realEngine, loaded.info)
         _dataState.update {
             it.copy(
-                source = realSource,
                 version = it.version + 1,
                 loading = false,
                 refreshing = false,
                 realtimeActive = false,
                 info = loaded.info,
                 message = null,
+                error = null,
             )
         }
         resetPlannerForNetwork()
@@ -208,7 +200,6 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
         }
         _dataState.update { it.copy(refreshing = true) }
         val refreshed = withContext(Dispatchers.IO) { snapshotRepository.refreshFromRemote(currentMd5) }
-        if (lastUseRealData != true) return
         if (refreshed != null) {
             realtimeJob?.cancel()
             installRealSource(refreshed)
@@ -226,17 +217,8 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
     /** Manual "Aggiorna dati" action in Settings. */
     fun refreshDataNow() {
         val current = _dataState.value
-        if (!current.source.isReal) {
-            applyDataModeIfEnabled()
-            return
-        }
-        if (current.refreshing) return
+        if (current.loading || current.refreshing) return
         viewModelScope.launch { refreshSnapshotInternal(manual = true, currentMd5 = current.info?.md5) }
-    }
-
-    private fun applyDataModeIfEnabled() {
-        val useReal = settings.value.useRealData
-        if (useReal) applyDataMode(true)
     }
 
     private fun startRealtime(engine: RealTransitEngine) {
@@ -244,8 +226,7 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
         realtimeJob = viewModelScope.launch {
             var lastSuccessMs = 0L
             while (isActive) {
-                val current = (_dataState.value.source as? RealDataSource)?.realEngine
-                if (current !== engine) break
+                if (currentSource?.realEngine !== engine) break
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         realtimeRepository.fetch().onSuccess { engine.updateRealtime(it) }
@@ -254,7 +235,7 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
                 }
                 val active = result.getOrDefault(false)
                 val data = _dataState.value
-                if ((data.source as? RealDataSource)?.realEngine === engine) {
+                if (currentSource?.realEngine === engine) {
                     val nowMs = System.currentTimeMillis()
                     val message = if (!active && (lastSuccessMs == 0L || nowMs - lastSuccessMs > 5 * 60_000L)) {
                         "Feed real-time non raggiungibile: orari programmati."
@@ -270,11 +251,19 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun resetPlannerForNetwork() {
-        val origin = network.landmarks.firstOrNull() ?: DemoNetwork.landmarks.first()
+        val origin = network.landmarks.firstOrNull() ?: RomePlaces.landmarks.first()
         _planner.update {
             PlannerUiState(origin = origin, departureOffsetMinutes = it.departureOffsetMinutes)
         }
     }
+
+    // ------------------------------------------------------------------ geocoding
+
+    suspend fun searchAddresses(query: String): List<Place> =
+        withContext(Dispatchers.IO) { geocodingRepository.search(query) }
+
+    suspend fun reverseGeocode(position: LatLng): Place? =
+        withContext(Dispatchers.IO) { runCatching { geocodingRepository.reverse(position) }.getOrNull() }
 
     // ------------------------------------------------------------------ settings
 
@@ -288,10 +277,6 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
             UpdateScheduler.syncPeriodic(app, enabled)
             if (enabled) UpdateScheduler.maybeCheckOnStartup(app)
         }
-    }
-
-    fun setUseRealData(enabled: Boolean) {
-        viewModelScope.launch { settingsRepository.setUseRealData(enabled) }
     }
 
     // ------------------------------------------------------------------ updates
@@ -328,6 +313,14 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { favoritesRepository.toggleLine(lineId) }
     }
 
+    fun toggleSavedRoute(journey: Journey) {
+        viewModelScope.launch { favoritesRepository.toggleSavedRoute(SavedRoute.fromJourney(journey)) }
+    }
+
+    fun removeSavedRoute(routeId: String) {
+        viewModelScope.launch { favoritesRepository.removeSavedRoute(routeId) }
+    }
+
     fun stop(stopId: String): TransitStop? = network.stopsById[stopId]
 
     fun line(lineId: String): TransitLine? = network.linesById[lineId]
@@ -336,7 +329,7 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
 
     fun arrivals(stopId: String, nowMs: Long): List<Arrival> = engine.arrivalsAt(stopId, nowMs)
 
-    fun nearby(nowMs: Long): List<NearbyStop> = engine.nearbyStops(network.demoPosition, nowMs)
+    fun nearby(nowMs: Long): List<NearbyStop> = engine.nearbyStops(network.defaultPosition, nowMs)
 
     fun vehicles(lineId: String, directionIndex: Int, nowMs: Long): List<VehicleOnMap> =
         engine.vehiclesForLine(lineId, directionIndex, nowMs)
@@ -368,11 +361,13 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
         _planner.update { it.copy(departureOffsetMinutes = minutes) }
     }
 
-    fun planQuick(originId: String, destinationId: String, offsetMinutes: Int = 0) {
-        val origin = network.defaultPlace(originId) ?: return
-        val destination = network.defaultPlace(destinationId) ?: return
+    fun planSavedRoute(route: SavedRoute, offsetMinutes: Int = 0) {
         _planner.update {
-            it.copy(origin = origin, destination = destination, departureOffsetMinutes = offsetMinutes)
+            it.copy(
+                origin = route.origin,
+                destination = route.destination,
+                departureOffsetMinutes = offsetMinutes,
+            )
         }
         plan()
     }
