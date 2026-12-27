@@ -1,0 +1,23 @@
+da fixare
+
+-durante la ricerca di luoghi per la pianifcazione, cercare anche sulla mappa normale vie, piazze eccetera, come una mappa normale + opzione "posizione corrente"
+
+-nella scheda di un certo percorso selezionato ci compaiono due volte i punti "a piedi", perchè? si possono rimuovere? + aggiungere una linea che collega le icone "a piedi" ee badge del bus per migliore estetica, evidenziando il tratto a piedi con colore grigio e il tratto con il mezzo con il colore del mezzo
+
+-piccoli modellini 3d del bus, della metro e della sinigola fermata, occupano circa un area cubica ma con curve e profondità minime
+
+-cambio icona e nome dell'app nelle impostazioni (tipo bitchord)
+
+-cambio temi di colori (accento di base rosso ad esempio, poi personalizzabile)
+
+-icona
+
+-rimozione descrizione della sezione sotto ai titoli (sotto "Linee" c'è una descrizione come su tutte le altre seizoni)
+
+-rimozione percorsi "prova subito", rimpiazzaare con "perscorsi salvati"
+
+-animazione di scorrimento tra le tabs (vicino, linee, pianifica, salvati) direzionate in base a dove si muove (da "vicino" a "linee" animazione da destra verso sinistra, invertita in caso contrario.)
+
+-all'apertura le impostazioni mostano la lista delle diverse sezioni di impostazioni (stile, aggiornamenti, eccetera), quando si preme su di questi si apre la lista dedicata di ogni sezione, dove si può modificare
+
+-alla prima pubblicazione della prima release rimozione completa dei dati demo

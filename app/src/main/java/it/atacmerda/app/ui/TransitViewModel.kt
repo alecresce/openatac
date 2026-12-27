@@ -16,8 +16,11 @@ import it.atacmerda.app.data.Journey
 import it.atacmerda.app.data.LatLng
 import it.atacmerda.app.data.LineDirection
 import it.atacmerda.app.data.LoadedNetwork
+import it.atacmerda.app.data.LocationOutcome
+import it.atacmerda.app.data.LocationProvider
 import it.atacmerda.app.data.NearbyStop
 import it.atacmerda.app.data.Place
+import it.atacmerda.app.data.PlaceKind
 import it.atacmerda.app.data.RealDataSource
 import it.atacmerda.app.data.RealTransitEngine
 import it.atacmerda.app.data.RealtimeRepository
@@ -61,6 +64,16 @@ data class PlannerUiState(
     val navigationStepIndex: Int = 0,
     val hasSearched: Boolean = false,
 )
+
+@Immutable
+data class LocationUiState(
+    val position: LatLng? = null,
+    val place: Place? = null,
+    val loading: Boolean = false,
+    val error: String? = null,
+) {
+    val hasFix: Boolean get() = position != null
+}
 
 @Immutable
 data class DataUiState(
@@ -123,6 +136,10 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
 
     private val _planner = MutableStateFlow(PlannerUiState())
     val planner: StateFlow<PlannerUiState> = _planner.asStateFlow()
+
+    private val _location = MutableStateFlow(LocationUiState())
+    val location: StateFlow<LocationUiState> = _location.asStateFlow()
+    private var locationJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -265,6 +282,46 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
     suspend fun reverseGeocode(position: LatLng): Place? =
         withContext(Dispatchers.IO) { runCatching { geocodingRepository.reverse(position) }.getOrNull() }
 
+    // ------------------------------------------------------------------ device location
+
+    /** One-shot device location; keeps the last fix so nearby stops and labels stay populated. */
+    fun locateDevice() {
+        if (locationJob?.isActive == true) return
+        locationJob = viewModelScope.launch {
+            _location.update { it.copy(loading = true, error = null) }
+            when (val outcome = LocationProvider.currentLocation(app)) {
+                is LocationOutcome.Success -> {
+                    val fallback = Place(
+                        id = "current:${"%.5f".format(outcome.position.lat)},${"%.5f".format(outcome.position.lon)}",
+                        name = "Posizione corrente",
+                        subtitle = "Posizione GPS del telefono",
+                        position = outcome.position,
+                        kind = PlaceKind.CURRENT,
+                    )
+                    _location.update {
+                        it.copy(
+                            position = outcome.position,
+                            place = fallback,
+                            loading = false,
+                            error = null,
+                        )
+                    }
+                    val resolved = reverseGeocode(outcome.position) ?: fallback
+                    _location.update { state ->
+                        if (state.position == outcome.position) state.copy(place = resolved) else state
+                    }
+                }
+                else -> _location.update {
+                    it.copy(loading = false, error = LocationProvider.errorMessage(outcome))
+                }
+            }
+        }
+    }
+
+    fun setLocationError(message: String) {
+        _location.update { it.copy(loading = false, error = message) }
+    }
+
     // ------------------------------------------------------------------ settings
 
     fun setThemeMode(mode: ThemeMode) {
@@ -329,7 +386,8 @@ class TransitViewModel(application: Application) : AndroidViewModel(application)
 
     fun arrivals(stopId: String, nowMs: Long): List<Arrival> = engine.arrivalsAt(stopId, nowMs)
 
-    fun nearby(nowMs: Long): List<NearbyStop> = engine.nearbyStops(network.defaultPosition, nowMs)
+    fun nearby(nowMs: Long): List<NearbyStop> =
+        engine.nearbyStops(_location.value.position ?: network.defaultPosition, nowMs)
 
     fun vehicles(lineId: String, directionIndex: Int, nowMs: Long): List<VehicleOnMap> =
         engine.vehiclesForLine(lineId, directionIndex, nowMs)

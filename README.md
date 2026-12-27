@@ -13,8 +13,9 @@ servizi a pagamento.
 ## Funzionalità
 
 - **Vicino** — mappa MapLibre (stile chiaro/scuro locale, tile OpenFreeMap) con le fermate reali
-  più vicine a Piazza Venezia (riferimento iniziale), ordinate per distanza, e i prossimi passaggi
-  con badge `GPS` / `Stimato` / `Programmato` ed ETA aggiornata ogni secondo.
+  più vicine alla posizione del telefono (pulsante "Usa la mia posizione"; senza permesso usa
+  Piazza Venezia come riferimento), ordinate per distanza, e i prossimi passaggi con badge
+  `GPS` / `Stimato` / `Programmato` ed ETA aggiornata ogni secondo.
 - **Linee** — elenco filtrabile per Metro / Bus / Tram, con numero di veicoli tracciati in tempo reale.
 - **Dettaglio linea** — percorso reale (shape GTFS semplificata), fermate in timeline, direzioni
   invertibili, veicoli live posizionati lungo la traccia (tocca un veicolo per i dettagli).
@@ -68,9 +69,9 @@ Roma Mobilità Open Data
   GTFS caricata in memoria, con trasferimenti a piedi tra fermate entro 300 m
   (`Footpaths.kt`, griglia geografica) e percorsi a piedi da/per luogo. Usa gli orari statici
   (frequenza media per direzione); i ritardi live non sono applicati al piano.
-- **Nessun dato demo**: l'app usa esclusivamente la rete GTFS reale (snapshot incluso nell'APK o
+- **Solo dati reali**: l'app usa esclusivamente la rete GTFS reale (snapshot incluso nell'APK o
   aggiornato da GitHub Pages) e i feed GTFS-RT; se il tempo reale non risponde ripiega sugli orari
-  programmati dello snapshot, mai su dati simulati.
+  programmati dello snapshot.
 - **Geocodifica e posizione**: la ricerca di vie e piazze usa Nominatim (OpenStreetMap, nessuna
   chiave API, User-Agent identificativo e una richiesta al secondo). La posizione corrente viene
   chiesta solo su azione dell'utente e gestita con `LocationManager` di sistema (nessun Google Play
@@ -87,9 +88,9 @@ Roma Mobilità Open Data
 - Il pianificatore non applica i ritardi in tempo reale e non conosce le corse esatte oltre la
   fascia di servizio stimata.
 - La home mostra le fermate vicine a Piazza Venezia come riferimento iniziale; nel pianificatore
-  "Usa la posizione corrente" legge il GPS del telefono su richiesta esplicita. Senza connessione
-  la ricerca su strade e piazze non è disponibile, ma fermate e luoghi del catalogo restano
-  cercabili.
+  "Usa la posizione corrente" legge GPS e rete del telefono su richiesta esplicita (con fallback
+  all'ultima posizione nota). Senza connessione la ricerca su strade e piazze non è disponibile,
+  ma fermate e luoghi del catalogo restano cercabili.
 - La firma degli APK: solo le release firmate con la stessa chiave dell'app installata possono
   aggiornarla (la verifica avviene prima di aprire l'installer).
 

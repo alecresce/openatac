@@ -85,6 +85,7 @@ import it.atacmerda.app.data.Geo
 import it.atacmerda.app.data.Journey
 import it.atacmerda.app.data.JourneyLeg
 import it.atacmerda.app.data.LegType
+import it.atacmerda.app.data.LocationOutcome
 import it.atacmerda.app.data.LocationProvider
 import it.atacmerda.app.data.Place
 import it.atacmerda.app.data.PlaceKind
@@ -672,21 +673,24 @@ private fun PlacePickerSheet(
         locationBusy = true
         locationError = null
         scope.launch {
-            val position = LocationProvider.currentLocation(context)
-            if (position == null) {
-                locationBusy = false
-                locationError = "Posizione non disponibile: attiva il GPS o concedi il permesso."
-                return@launch
+            when (val outcome = LocationProvider.currentLocation(context)) {
+                is LocationOutcome.Success -> {
+                    val position = outcome.position
+                    val place = reverseGeocode(position) ?: Place(
+                        id = "current:${"%.5f".format(position.lat)},${"%.5f".format(position.lon)}",
+                        name = "Posizione corrente",
+                        subtitle = "Posizione GPS del telefono",
+                        position = position,
+                        kind = PlaceKind.CURRENT,
+                    )
+                    locationBusy = false
+                    onSelect(place)
+                }
+                else -> {
+                    locationBusy = false
+                    locationError = LocationProvider.errorMessage(outcome)
+                }
             }
-            val place = reverseGeocode(position) ?: Place(
-                id = "current:${"%.5f".format(position.lat)},${"%.5f".format(position.lon)}",
-                name = "Posizione corrente",
-                subtitle = "Posizione GPS del telefono",
-                position = position,
-                kind = PlaceKind.CURRENT,
-            )
-            locationBusy = false
-            onSelect(place)
         }
     }
 
@@ -696,7 +700,7 @@ private fun PlacePickerSheet(
         if (grants.values.any { it } || LocationProvider.hasPermission(context)) {
             loadCurrentLocation()
         } else {
-            locationError = "Permesso posizione negato: puoi cercare una via, una piazza o una fermata."
+            locationError = LocationProvider.errorMessage(LocationOutcome.PermissionDenied)
         }
     }
 
@@ -766,12 +770,7 @@ private fun PlacePickerSheet(
                     if (LocationProvider.hasPermission(context)) {
                         loadCurrentLocation()
                     } else {
-                        permissionLauncher.launch(
-                            arrayOf(
-                                android.Manifest.permission.ACCESS_FINE_LOCATION,
-                                android.Manifest.permission.ACCESS_COARSE_LOCATION,
-                            ),
-                        )
+                        permissionLauncher.launch(LocationProvider.requestedPermissions)
                     }
                 },
                 shape = RoundedCornerShape(16.dp),
@@ -801,7 +800,7 @@ private fun PlacePickerSheet(
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         Text(
-                            text = "GPS del telefono, solo per questo percorso",
+                            text = "GPS o rete del telefono, solo per questo percorso",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                         )
